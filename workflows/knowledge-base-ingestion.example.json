@@ -1,0 +1,575 @@
+{
+  "name": "PM Assistant – Knowledge Base Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "document_chunks",
+        "returnAll": true,
+        "filterType": "none"
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        1024
+      ],
+      "id": "32e346aa-4341-474f-8167-8ebfe0835d04",
+      "name": "getExistingDocumentChunks",
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "documents",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "project_id",
+              "condition": "eq",
+              "keyValue": "SUPABASE_PROJECT_ID"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        896,
+        720
+      ],
+      "id": "8451aa9e-131f-4414-bc51-7a3414ec7bb1",
+      "name": "getRegisteredDocuments",
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "advanced": true,
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "id",
+              "field2": "document_id"
+            },
+            {
+              "field1": "chunk_index",
+              "field2": "chunk_index"
+            }
+          ]
+        },
+        "options": {
+          "clashHandling": {
+            "values": {
+              "resolveClash": "preferInput1"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1792,
+        720
+      ],
+      "id": "57f40a31-229f-409a-8295-937e9f531394",
+      "name": "matchEmbeddingsWithExistingChunks"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst mergedItems = $input.all();\nconst existingChunks = $('getExistingDocumentChunks').all();\n\nconst output = [];\n\nfor (const item of mergedItems) {\n  const documentId = item.json.document_id;\n  const chunkIndex = item.json.chunk_index;\n\n  const existingChunk = existingChunks.find(\n    chunk =>\n      chunk.json.document_id === documentId &&\n      chunk.json.chunk_index === chunkIndex\n  );\n\n  if (!existingChunk) {\n    throw new Error(\n      `Existing chunk not found: document_id=${documentId}, chunk_index=${chunkIndex}`\n    );\n  }\n\n  if (!item.json.embedding?.values) {\n    throw new Error(\n      `Generated embedding missing for chunk_index=${chunkIndex}`\n    );\n  }\n\n  output.push({\n    json: {\n      ...item.json,\n      id: existingChunk.json.id\n    }\n  });\n}\n\nreturn output;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        720
+      ],
+      "id": "a85903cf-16b6-453e-b109-4671693d0e4e",
+      "name": "restoreDocumentChunkIds"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "document_chunks",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $json.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "embedding",
+              "fieldValue": "={{ '[' + $json.embedding.values.join(',') + ']' }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2240,
+        720
+      ],
+      "id": "742f6a0c-5086-47d2-8fd0-54316433770e",
+      "name": "updateDocumentChunkEmbeddings",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "models/gemini-embedding-001"
+            },
+            {
+              "name": "content",
+              "value": "={{ { parts: [{ text: $json.content }] } }}"
+            },
+            {
+              "name": "taskType",
+              "value": "RETRIEVAL_DOCUMENT"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        688
+      ],
+      "id": "a8abe843-d214-4204-8fc4-4d05ff000c77",
+      "name": "generateDocumentEmbeddings",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "GEMINI_HTTP_CREDENTIAL_ID",
+          "name": "Gemini API Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "queryString": "*",
+        "filter": {
+          "folderId": {
+            "__rl": true,
+            "value": "GOOGLE_DRIVE_FOLDER_ID",
+            "mode": "id"
+          },
+          "whatToSearch": "files"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        -16,
+        672
+      ],
+      "id": "6f9db0ab-8a9d-4761-9568-53aa750a4452",
+      "name": "getKnowledgeBaseDocuments",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "advanced": true,
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "drive_file_id",
+              "field2": "drive_file_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1120,
+        624
+      ],
+      "id": "aebc873c-af6c-47dd-bc4b-756271d8d228",
+      "name": "matchChunksWithDocuments"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1568,
+        624
+      ],
+      "id": "7a24b76b-ab71-4ee1-a1e9-52a14e0059e6",
+      "name": "mergeChunksWithEmbeddings"
+    },
+    {
+      "parameters": {
+        "tableId": "document_chunks",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "document_id",
+              "fieldValue": "={{ $json.id }}"
+            },
+            {
+              "fieldId": "chunk_index",
+              "fieldValue": "={{ $json.chunk_index }}"
+            },
+            {
+              "fieldId": "content",
+              "fieldValue": "={{ $json.content }}"
+            },
+            {
+              "fieldId": "metadata",
+              "fieldValue": "={{ $json.metadata }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1552,
+        416
+      ],
+      "id": "c8f15bbd-75fd-43cc-a9e9-8b9ac940c525",
+      "name": "insertDocumentChunks",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase Credential"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "760037d3-7400-43f9-8023-a896773fc856",
+              "leftValue": "=\t{{ $json.name }}",
+              "rightValue": ".md",
+              "operator": {
+                "type": "string",
+                "operation": "endsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        224,
+        528
+      ],
+      "id": "f74ebe22-2b63-42ac-8480-0338d3db631c",
+      "name": "filterMarkdownDocuments"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        448,
+        528
+      ],
+      "id": "5ab43c3e-1619-4886-9f52-9e89b74fe7db",
+      "name": "downloadKnowledgeBaseContent",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GOOGLE_DRIVE_CREDENTIAL_ID",
+          "name": "Google Drive Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        528
+      ],
+      "id": "15b0ce02-8b8e-4f30-8fb2-5e0674b98b21",
+      "name": "extractKnowledgeBaseText"
+    },
+    {
+      "parameters": {
+        "jsCode": "const output = [];\n\nconst extractedItems = $input.all();\nconst sourceItems = $('downloadKnowledgeBaseContent').all();\n\nif (extractedItems.length !== sourceItems.length) {\n  throw new Error(\n    `Item count mismatch: extracted ${extractedItems.length}, downloaded ${sourceItems.length}`\n  );\n}\n\nfor (let i = 0; i < extractedItems.length; i++) {\n  const text = extractedItems[i].json.data;\n  const source = sourceItems[i].json;\n\n  const fileId = source.id;\n  const fileName = source.name;\n\n  if (!fileId || !fileName) {\n    throw new Error(`Missing Google Drive ID or name for item ${i}`);\n  }\n\n  if (typeof text !== 'string' || !text.trim()) {\n    throw new Error(`Missing extracted text for ${fileName}`);\n  }\n\n  const chunkSize = 3000;\n  const overlap = 300;\n\n  let start = 0;\n  let index = 0;\n\n  while (start < text.length) {\n    const content = text.slice(start, start + chunkSize);\n\n    output.push({\n      json: {\n        drive_file_id: fileId,\n        file_name: fileName,\n        chunk_index: index,\n        content,\n        metadata: {\n          source: 'Google Drive',\n          document_name: fileName\n        }\n      }\n    });\n\n    start += chunkSize - overlap;\n    index++;\n  }\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        528
+      ],
+      "id": "8eefc7c8-55f4-44cc-9f1b-df1ceb927634",
+      "name": "splitDocumentsIntoChunks"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "6fc5295b-0792-42ef-a01e-3a709381f4de",
+      "typeVersion": 1.1,
+      "name": "receiveIngestionRequest",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "position": [
+        -160,
+        400
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "getKnowledgeBaseDocuments": {
+      "main": [
+        [
+          {
+            "node": "getRegisteredDocuments",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "filterMarkdownDocuments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "filterMarkdownDocuments": {
+      "main": [
+        [
+          {
+            "node": "downloadKnowledgeBaseContent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "downloadKnowledgeBaseContent": {
+      "main": [
+        [
+          {
+            "node": "extractKnowledgeBaseText",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "extractKnowledgeBaseText": {
+      "main": [
+        [
+          {
+            "node": "splitDocumentsIntoChunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "splitDocumentsIntoChunks": {
+      "main": [
+        [
+          {
+            "node": "matchChunksWithDocuments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "getRegisteredDocuments": {
+      "main": [
+        [
+          {
+            "node": "matchChunksWithDocuments",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "matchChunksWithDocuments": {
+      "main": [
+        [
+          {
+            "node": "insertDocumentChunks",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "generateDocumentEmbeddings",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "mergeChunksWithEmbeddings",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "getExistingDocumentChunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "insertDocumentChunks": {
+      "main": [
+        []
+      ]
+    },
+    "generateDocumentEmbeddings": {
+      "main": [
+        [
+          {
+            "node": "mergeChunksWithEmbeddings",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "mergeChunksWithEmbeddings": {
+      "main": [
+        [
+          {
+            "node": "matchEmbeddingsWithExistingChunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "getExistingDocumentChunks": {
+      "main": [
+        [
+          {
+            "node": "matchEmbeddingsWithExistingChunks",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "matchEmbeddingsWithExistingChunks": {
+      "main": [
+        [
+          {
+            "node": "restoreDocumentChunkIds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "restoreDocumentChunkIds": {
+      "main": [
+        [
+          {
+            "node": "updateDocumentChunkEmbeddings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "receiveIngestionRequest": {
+      "main": [
+        [
+          {
+            "node": "getKnowledgeBaseDocuments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+ 
+  "meta": {
+  },
+  "nodeGroups": [],
+  
+  "tags": []
+}
