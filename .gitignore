@@ -1,0 +1,28 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Credentials and private configuration
+credentials.json
+secrets/
+*.pem
+*.key
+
+# Local databases and backups
+*.sqlite
+*.sqlite3
+*.db
+*.backup
+*.bak
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Editor and IDE settings
+.vscode/
+.idea/
+
+# Logs
+*.log
