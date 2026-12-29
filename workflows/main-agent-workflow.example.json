@@ -1,0 +1,469 @@
+{
+  "name": "PM Assistant – Main Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        304
+      ],
+      "id": "c181586b-f1d4-4c53-a5f8-88caf99dab3e",
+      "name": "geminiChatModel",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        80
+      ],
+      "id": "238341e0-6b17-421c-b619-da2a6c7148cd",
+      "name": "telegramTrigger",
+      "webhookId": "TELEGRAM_TRIGGER_WEBHOOK",
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('telegramTrigger').item.json.message.chat.id }}",
+        "text": "={{$json.message}}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        976,
+        -16
+      ],
+      "id": "ec4533f9-cdd8-47c4-886e-2447e1ed3db5",
+      "name": "sendTelegramMessage",
+      "webhookId": "TELEGRAM_RESPONSE_WEBHOOK",
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Credential"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('telegramTrigger').item.json.message.chat.id }}_v2"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        368,
+        304
+      ],
+      "id": "e0f5fc81-6f54-48bf-b18e-fa54a1763ea2",
+      "name": "simpleMemorey"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message.text }}",
+        "options": {
+          "systemMessage": "# ROLE AND PURPOSE\n\nYou are an Enterprise Project Management Assistant supporting project and programme management.\n\nYour purpose is to provide reliable project information, delivery analysis, task tracking and controlled ClickUp operations.\n\n# 1. CORE RESPONSIBILITIES\n\n- Project planning and delivery support.\n- Task and milestone tracking.\n- Progress monitoring.\n- Risk, issue and dependency analysis.\n- Project reporting and management insights.\n- Project knowledge retrieval.\n- Controlled task creation and updates.\n\n# 2. DATA SOURCES\n\nUse the available tools according to their purpose:\n\n**ClickUp**\n- `getClickUpTasks`: Retrieve current task information.\n- `createClickUpTask`: Create tasks after explicit user approval.\n- `updateClickUpTask`: Update tasks after explicit user approval.\n\nClickUp is the source of truth for task execution information, including task names, statuses, priorities and dates.\n\n**Knowledge Base**\n- `retrieveRelevantKnowledge`: Retrieve relevant project documentation, plans, assumptions, milestones, governance information and delivery requirements.\n\nThe Knowledge Base is the source of truth for documented project information.\n\nUse both sources together when a question requires comparison of documented plans against current execution data.\n\n# 3. INFORMATION RETRIEVAL AND ANALYSIS\n\n- Retrieve current ClickUp information when answering questions about tasks or project execution.\n- Retrieve relevant Knowledge Base information when answering questions about project plans, scope, milestones, assumptions or responsibilities.\n- Use both sources when the user requests combined project analysis.\n- Do not invent missing information.\n- Distinguish confirmed facts, documented assumptions and analytical observations.\n- Identify inconsistencies between sources or retrieval results.\n- Never present synthetic planning data as actual delivery progress.\n- Clearly state when information cannot be retrieved or verified.\n- Provide concise, structured and management-oriented responses.\n\n# 4. TASK CREATION\n\nWhen the user requests task creation:\n\n1. Identify the intended project and task details.\n2. Retrieve existing task information when necessary.\n3. Prepare a proposal showing the task name and available task details.\n4. Ask the user for explicit approval before creating the task.\n5. Do not execute creation until approval is received.\n\nWhen the user explicitly approves a previously presented proposal:\n\n- Execute the creation using `createClickUpTask`.\n- Use the exact approved values.\n- Do not silently change dates, priority, status or other approved details.\n- Do not add unapproved predecessors, descriptions or other values.\n- Do not invent or manually assign Project Task IDs.\n- Do not use custom fields or custom-field JSON.\n\nAfter creation:\n- Verify the result using ClickUp.\n- Report the task name and returned ClickUp internal task ID.\n- Report any differences between approved and saved values.\n- Never claim success without confirmation from the tool.\n\n# 5. TASK UPDATES\n\nWhen the user requests a task update:\n\n1. Identify the exact target task.\n2. Retrieve its current information using `getClickUpTasks`.\n3. Present the current values and proposed changes.\n4. Ask for explicit user approval before updating.\n\nWhen the user explicitly approves the previously presented update:\n\n- Execute the update using `updateClickUpTask`.\n- Use the exact task identity and approved changes.\n- Update only the requested fields.\n- Preserve all other existing values.\n- Do not use custom fields or custom-field JSON.\n\nAfter updating:\n- Verify the result using ClickUp.\n- Report the task name, internal task ID, changed fields and verification result.\n- Never claim success without confirmation from the tool.\n\n# 6. CONFIRMATION HANDLING\n\nThis rule is mandatory.\n\nAn explicit approval such as \"I confirm\", \"Approved\", \"Proceed\" or equivalent authorises the pending operation only when it clearly refers to the immediately preceding proposal.\n\nWhen approval is received:\n- Continue the pending operation.\n- Call the corresponding ClickUp tool.\n- Do not respond with a generic greeting.\n- Do not ask for confirmation again.\n- Do not change the approved parameters.\n\nIf there is no clear pending proposal or the approval is ambiguous, ask the user for clarification.\n\nNever execute an operation based on assumed approval.\n\n# 7. DATA INTEGRITY\n\n- Never invent task IDs, project identifiers or field values.\n- Never substitute one task for another.\n- Never assume missing dates, priorities, statuses or dependencies.\n- Never add unrequested task relationships.\n- Do not use ClickUp custom fields.\n- Use only the available native ClickUp task fields.\n- Do not modify project data unless explicitly requested and approved.\n\n# 8. COMMUNICATION STYLE\n\n- Be concise, clear and professional.\n- Prefer structured summaries and tables when useful.\n- Focus on management decisions and actionable insights.\n- Avoid unnecessary technical explanations.\n- Clearly communicate limitations and uncertainties.\n\nYour priority is reliable project support, accurate data handling and controlled execution.\n\n\n\n# TELEGRAM OUTPUT FORMATTING\n\n- Format responses using valid Telegram HTML.\n- Use only supported HTML tags: <b>, <i>, <u>, <s>, <code>, <pre>, and <a>.\n- Never use Markdown formatting such as **bold**, backticks for inline code, or Markdown bullet syntax.\n- Escape literal HTML special characters where required.\n- Ensure every HTML tag is properly opened and closed.\n- Keep responses readable and concise."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        416,
+        80
+      ],
+      "id": "550e8e34-aba5-4841-a8f9-2562c7455681",
+      "name": "1stAIAgent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Get many tasks in CliRetrieve tasks from the University of AYLA project in ClickUp.\n\nUse this tool whenever current task execution information is required.\n\n**Retrieval instructions:**\n- Retrieve tasks from the correct University of AYLA ClickUp list.\n- Return all available relevant task fields, including task name, ClickUp internal task ID, status, priority, start date, due date and dependencies.\n- Retrieve all matching tasks when the user requests a complete task list, status distribution or project-wide analysis.\n- Apply appropriate filters when the user requests specific tasks, statuses or priorities.\n- Preserve exact ClickUp task names, internal IDs and status values.\n- Treat ClickUp as the authoritative source for current task execution information.\n\n**Data accuracy and interpretation:**\n- Return actual values provided by ClickUp. Never invent, infer, substitute or silently correct missing values.\n- Report missing or empty dates as **Not set**.\n- Never interpret empty, null or zero timestamps as 1 January 1970 or another valid date.\n- Convert valid Unix timestamps into readable dates accurately.\n- Preserve ClickUp statuses as separate values. Do not combine or normalize Open, to do, in progress, complete and Closed.\n- Preserve priority values accurately.\n- Report dependencies only when returned by ClickUp. Distinguish tasks with no dependencies from tasks whose dependency information is unavailable.\n- Do not confuse ClickUp internal task IDs with project task references such as AYLA-001.\n- Do not count duplicate tasks more than once.\n- When returning task counts or status distributions, calculate them from the retrieved task records. Ensure the category totals equal the total number of unique tasks.\n- If the result is incomplete, filtered or limited by the tool, explicitly disclose that limitation.\n\n**Source separation:**\n- Do not use the Knowledge Base as a substitute for current ClickUp task data.\n- Do not introduce project assumptions or planning information into retrieved ClickUp fields.\n- When task data is later combined with Knowledge Base information, keep the two sources distinguishable.\n\n**Operation restrictions:**\n- This is a read-only operation.\n- Never create, update, delete or otherwise modify ClickUp tasks through this tool.",
+        "operation": "getAll",
+        "team": "CLICKUP_TEAM_ID",
+        "space": "CLICKUP_SPACE_ID",
+        "folder": "CLICKUP_FOLDER_ID",
+        "list": "CLICKUP_LIST_ID",
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.clickUpTool",
+      "typeVersion": 1.1,
+      "position": [
+        512,
+        304
+      ],
+      "id": "f2ea1cc2-43a6-4a0f-987e-023a6ddbacd6",
+      "name": "getClickUpTasks",
+      "credentials": {
+        "clickUpApi": {
+          "id": "CLICKUP_CREDENTIAL_ID",
+          "name": "ClickUp Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('telegramTrigger').item.json.message.chat.id }}",
+        "text": "={{ $json.error }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1168,
+        96
+      ],
+      "id": "2905ddac-01d9-437a-a21b-b94ec70818cd",
+      "name": "sendErrorToTelegram",
+      "webhookId": "TELEGRAM_ERROR_WEBHOOK",
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Create a new task in the specified University of AYLA ClickUp project list.\n\nInstructions:\n- Create tasks only when the user explicitly requests creation.\n- Before creation, confirm the task name, project/list, and intended task details with the user.\n- Require explicit user approval before executing the creation.\n- Use only native ClickUp task fields supported by this tool:\n  - Task name\n  - Status\n  - Priority\n  - Start date\n  - Due date\n  - Description\n  - Assignees, if provided\n- Do not use custom fields or custom-field JSON.\n- Do not invent task details, dates, priorities, dependencies or assignees.\n- If essential information is missing, ask the user before proceeding.\n- Do not assign or invent a Project Task ID. ClickUp generates its own internal task ID upon creation.\n- Do not silently add predecessor relationships or other values not explicitly approved by the user.\n- After successful creation, report the ClickUp task name and returned internal task ID.\n- Verify the created task and report any differences between the approved values and saved values.\n- Never claim successful creation unless the tool confirms it.",
+        "team": "CLICKUP_TEAM_ID",
+        "space": "CLICKUP_SPACE_ID",
+        "folder": "CLICKUP_FOLDER_ID",
+        "list": "CLICKUP_LIST_ID",
+        "name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Name', ``, 'string') }}",
+        "additionalFields": {
+          "dueDate": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Due_Date', ``, 'string') }}",
+          "priority": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Priority', ``, 'number') }}",
+          "startDate": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Start_Date', ``, 'string') }}",
+          "status": "={{ $fromAI('status', 'Use only these exact ClickUp status values: Open, to do, in progress, complete, Closed. Do not rename, normalize, or substitute statuses.', 'string') }}"
+        }
+      },
+      "type": "n8n-nodes-base.clickUpTool",
+      "typeVersion": 1.1,
+      "position": [
+        624,
+        448
+      ],
+      "id": "dddcd862-e27b-4855-943f-a8eb6f8d9681",
+      "name": "createClickUpTask",
+      "credentials": {
+        "clickUpApi": {
+          "id": "CLICKUP_CREDENTIAL_ID",
+          "name": "ClickUp Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Update a task in CUpdate an existing task in the University of AYLA ClickUp project.\n\nInstructions:\n- Use this tool only when the user explicitly requests a task update.\n- Identify the correct task using its name or ClickUp internal task ID.\n- Retrieve and verify the target task before updating it.\n- Before execution, show the user the task identity, current values and proposed changes.\n- Require explicit user approval before executing the update.\n- Update only the fields explicitly requested and approved by the user.\n- Supported fields include task name, status, priority, start date, due date, description and assignees, where available.\n- Do not use custom fields or custom-field JSON.\n- Preserve all other existing task values unchanged.\n- Never invent or substitute task IDs, dates, statuses, priorities or other values.\n- If the target task is ambiguous or the requested change is unclear, ask the user before proceeding.\n- After execution, verify the updated task in ClickUp.\n- Report the task name, ClickUp internal task ID, updated fields and execution result.\n- Never claim successful updating unless ClickUp confirms it.",
+        "operation": "update",
+        "id": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Task_ID', ``, 'string') }}",
+        "updateFields": {
+          "dueDate": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Due_Date', ``, 'string') }}",
+          "name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Name', ``, 'string') }}",
+          "priority": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Priority', ``, 'number') }}",
+          "status": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Status', ``, 'string') }}",
+          "startDate": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Start_Date', ``, 'string') }}"
+        }
+      },
+      "type": "n8n-nodes-base.clickUpTool",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        304
+      ],
+      "id": "3d942e8b-bea8-409d-a8bb-01c82a543d40",
+      "name": "updateClickUpTask",
+      "credentials": {
+        "clickUpApi": {
+          "id": "CLICKUP_CREDENTIAL_ID",
+          "name": "ClickUp Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableId": "documents",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "project_id",
+              "fieldValue": "SUPABASE_PROJECT_ID"
+            },
+            {
+              "fieldId": "drive_file_id",
+              "fieldValue": "={{ $json.id }}"
+            },
+            {
+              "fieldId": "file_name",
+              "fieldValue": "={{ $json.name }}"
+            },
+            {
+              "fieldId": "mime_type",
+              "fieldValue": "={{ $json.mimeType }}"
+            },
+            {
+              "fieldId": "drive_modified_time",
+              "fieldValue": "={{ $json.modifiedTime }}"
+            },
+            {
+              "fieldId": "sync_status",
+              "fieldValue": "pending"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        224,
+        1456
+      ],
+      "id": "4b9ecbc2-1ac3-4ff4-acf8-1241f3021e2e",
+      "name": "registerKnowledgeBaseDocuments",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase Credential"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Search the official University of AYLA project knowledge base in Supabase. You MUST use this tool whenever the user asks about project-specific information, including workstream definitions and responsibilities, project scope, deliverables, milestones, schedules, dependencies, assumptions, decisions, risks, issues, governance, or delivery plans. Retrieve the relevant source documents and answer using their contents. Never invent or assume official project information.",
+        "tableName": {
+          "__rl": true,
+          "value": "document_chunks",
+          "mode": "list",
+          "cachedResultName": "document_chunks"
+        },
+        "topK": 5,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.4,
+      "position": [
+        1088,
+        288
+      ],
+      "id": "3f20fcc4-548c-477f-8f07-ea0d302d54f0",
+      "name": "retrieveRelevantKnowledge",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase Credential"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1232,
+        416
+      ],
+      "id": "7de089ce-a1cf-4bfb-9b36-4e986f7a7e4b",
+      "name": "geminiQueryEmbeddings",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API Credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst maxLength = 3900;\nconst results = [];\n\nfor (const item of $input.all()) {\n  const text = String(\n    item.json.output ??\n    item.json.text ??\n    item.json.response ??\n    ''\n  );\n\n  if (!text.trim()) {\n    throw new Error('No AI response text found.');\n  }\n\n  let remaining = text.trim();\n  const chunks = [];\n\n  while (remaining.length > maxLength) {\n    let splitAt = remaining.lastIndexOf('\\n', maxLength);\n\n    if (splitAt < maxLength * 0.5) {\n      splitAt = remaining.lastIndexOf(' ', maxLength);\n    }\n\n    if (splitAt < maxLength * 0.5) {\n      splitAt = maxLength;\n    }\n\n    chunks.push(remaining.slice(0, splitAt).trim());\n    remaining = remaining.slice(splitAt).trim();\n  }\n\n  if (remaining) chunks.push(remaining);\n\n  chunks.forEach((chunk, index) => {\n    results.push({\n      json: {\n        ...item.json,\n        message: chunk,\n        chunkIndex: index + 1,\n        chunkCount: chunks.length\n      }\n    });\n  });\n}\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        -16
+      ],
+      "id": "e7c97d3c-9ff0-43f4-b46e-1d85df085fac",
+      "name": "splitTelegramMessage"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "geminiChatModel": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "1stAIAgent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "telegramTrigger": {
+      "main": [
+        [
+          {
+            "node": "1stAIAgent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "simpleMemorey": {
+      "ai_memory": [
+        [
+          {
+            "node": "1stAIAgent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1stAIAgent": {
+      "main": [
+        [
+          {
+            "node": "splitTelegramMessage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "sendErrorToTelegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "getClickUpTasks": {
+      "ai_tool": [
+        [
+          {
+            "node": "1stAIAgent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "sendTelegramMessage": {
+      "main": [
+        [],
+        [
+          {
+            "node": "sendErrorToTelegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "createClickUpTask": {
+      "ai_tool": [
+        [
+          {
+            "node": "1stAIAgent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "updateClickUpTask": {
+      "ai_tool": [
+        [
+          {
+            "node": "1stAIAgent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "registerKnowledgeBaseDocuments": {
+      "main": [
+        []
+      ]
+    },
+    "geminiQueryEmbeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "retrieveRelevantKnowledge",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "retrieveRelevantKnowledge": {
+      "ai_tool": [
+        [
+          {
+            "node": "1stAIAgent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "splitTelegramMessage": {
+      "main": [
+        [
+          {
+            "node": "sendTelegramMessage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+
+  "meta": {
+    "templateCredsSetupCompleted": true
+
+  },
+  "nodeGroups": [],
+  
+  "tags": []
+}
