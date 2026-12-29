@@ -130,7 +130,7 @@ The repository contains:
 
 **Project type:** Practical AI Learning & Portfolio Project
 
-**Status:** Core functionality demonstrated; documentation and portfolio packaging in progress.
+**Status:** Core functionality demonstrated; portfolio documentation and sanitised workflow examples published. End-to-end Knowledge Base ingestion validation remains outstanding.
 
 **Learning focus:** Enterprise AI architecture, agentic AI, workflow automation, RAG and business application integration.
 
